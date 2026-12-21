@@ -23,6 +23,15 @@ const (
 	DefaultDeviceName = "Vaultwarden_Terraform_Provider"
 )
 
+// ClientVersion is sent as the Bitwarden-Client-Version header on every request. Vaultwarden
+// 1.38 (like the Bitwarden server) rejects logins without it ("version_header_missing"), and
+// rejects clients older than 2026.10.1 for accounts with V2 encryption ("invalid_client_version").
+// The provider only implements the classic encryption, so this must stay a version below
+// 2026.10.1: a V2 account then fails to log in with a clear error, instead of returning keys
+// the provider cannot decrypt. Raise it only together with support for V2 encryption. It must
+// be a full semantic version: Vaultwarden treats a value it cannot parse as missing.
+const ClientVersion = "2026.10.0"
+
 // DeviceInfo holds information about the client device.
 type DeviceInfo struct {
 	DeviceType       string
@@ -289,6 +298,7 @@ func (c *Client) sendOnce(ctx context.Context, method, path string, reqBody, res
 	if _, raw := respBody.(*[]byte); !raw {
 		req.Header.Set("Accept", "application/json")
 	}
+	req.Header.Set("Bitwarden-Client-Version", ClientVersion)
 
 	// Add authentication to request
 	if opts.authorize != nil {

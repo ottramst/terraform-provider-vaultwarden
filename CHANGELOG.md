@@ -1,3 +1,9 @@
+## Unreleased
+
+BUG FIXES:
+
+* provider: Logins with the master password or the personal API key failed on Vaultwarden 1.38 with "No client version header found" (`version_header_missing`). The provider now sends the `Bitwarden-Client-Version` header on every request. The version it sends, 2026.10.0, is below the minimum that Vaultwarden 1.38 and Bitwarden require for accounts with V2 encryption, which the provider does not support: such accounts get "Please update your app" (`invalid_client_version`) when the provider logs in
+
 ## v0.8.0
 
 FEATURES:

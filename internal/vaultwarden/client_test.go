@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -198,5 +199,66 @@ func TestAttachmentDownloadPath(t *testing.T) {
 		if got := attachmentDownloadPath(downloadURL, "item"); got != want {
 			t.Errorf("attachmentDownloadPath(%q) = %q, want %q", downloadURL, got, want)
 		}
+	}
+}
+
+func TestLoginSendsClientVersion(t *testing.T) {
+	tests := []struct {
+		name    string
+		options []ClientOption
+		login   func(*Client, context.Context) error
+	}{
+		{"master password", []ClientOption{WithUserCredentials("a@example.com", "password")}, func(c *Client, ctx context.Context) error {
+			_, err := c.LoginWithUserCredentials(ctx, "hash")
+			return err
+		}},
+		{"API key", []ClientOption{WithUserCredentials("a@example.com", "password"), WithOAuth2Credentials("user.id", "secret")}, func(c *Client, ctx context.Context) error {
+			_, err := c.loginWithAPIKey(ctx)
+			return err
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var header string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/identity/connect/token" {
+					http.NotFound(w, r)
+					return
+				}
+				header = r.Header.Get("Bitwarden-Client-Version")
+				// Vaultwarden 1.38 answers a login without the header like this
+				if header == "" {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":"version_header_missing"}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"access_token":"token"}`))
+			}))
+			t.Cleanup(server.Close)
+
+			client, err := New(server.URL, tt.options...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.login(client, context.Background()); err != nil {
+				t.Fatalf("login failed: %v", err)
+			}
+			if header != ClientVersion {
+				t.Errorf("Bitwarden-Client-Version = %q, want %q", header, ClientVersion)
+			}
+		})
+	}
+}
+
+func TestClientVersionIsBelowV2Encryption(t *testing.T) {
+	// Vaultwarden parses the header as a semantic version and requires 2026.10.1 or later for
+	// accounts with V2 encryption, which the provider does not implement.
+	got, err := parseVersion(ClientVersion)
+	if err != nil {
+		t.Fatalf("ClientVersion %q is not a full version: %v", ClientVersion, err)
+	}
+	if slices.Compare(got[:], []int{2026, 10, 1}) >= 0 {
+		t.Errorf("ClientVersion %q must stay below 2026.10.1 until the provider supports V2 encryption", ClientVersion)
 	}
 }
